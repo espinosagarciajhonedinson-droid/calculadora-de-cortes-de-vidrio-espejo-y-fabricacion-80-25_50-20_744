@@ -48,13 +48,48 @@ export const DEFAULT_CONFIG_V1 = {
   glass: {
     kerfMm: 3,
     sheets: [
-      { id: "v5_incoloro_330x220", nombre: "Vidrio 5 mm incoloro", anchoCm: 330, altoCm: 220, precio: 260000 },
-      { id: "v4_incoloro_330x220", nombre: "Vidrio 4 mm incoloro", anchoCm: 330, altoCm: 220, precio: 210000 },
-      { id: "v3_183x244", nombre: "Vidrio 3 mm", anchoCm: 183, altoCm: 244, precio: 125000 },
-      { id: "v4_bronce_330x214", nombre: "Vidrio 4 mm bronce", anchoCm: 330, altoCm: 214, precio: 230000 },
-      { id: "v_bronce_ref_330x214", nombre: "Vidrio bronce reflectivo", anchoCm: 330, altoCm: 214, precio: 240000 },
-      { id: "e4_330x214", nombre: "Espejo 4 mm", anchoCm: 330, altoCm: 214, precio: 450000 },
-      { id: "e3_183x244", nombre: "Espejo 3 mm", anchoCm: 183, altoCm: 244, precio: 165000 }
+      {
+        id: "vidrio_claro_5mm_330x220",
+        nombre: "Vidrio claro 5 mm",
+        anchoCm: 330,
+        altoCm: 220,
+        precioM2: 40000
+      },
+      {
+        id: "vidrio_claro_4mm_330x220",
+        nombre: "Vidrio claro 4 mm",
+        anchoCm: 330,
+        altoCm: 220,
+        precioM2: 30000
+      },
+      {
+        id: "vidrio_claro_3mm_183x244",
+        nombre: "Vidrio claro 3 mm",
+        anchoCm: 183,
+        altoCm: 244,
+        precioM2: 26000
+      },
+      {
+        id: "vidrio_bronce_4mm_330x214",
+        nombre: "Vidrio bronce 4 mm",
+        anchoCm: 330,
+        altoCm: 214,
+        precioM2: 38000
+      },
+      {
+        id: "espejo_4mm_330x214",
+        nombre: "Espejo 4 mm",
+        anchoCm: 330,
+        altoCm: 214,
+        precioM2: 75000
+      },
+      {
+        id: "espejo_3mm_183x244",
+        nombre: "Espejo 3 mm",
+        anchoCm: 183,
+        altoCm: 244,
+        precioM2: 40000
+      }
     ]
   },
   extras: {
@@ -77,4 +112,3 @@ export const DEFAULT_CONFIG_V1 = {
 export function cloneDefaultConfig() {
   return structuredClone(DEFAULT_CONFIG_V1);
 }
-

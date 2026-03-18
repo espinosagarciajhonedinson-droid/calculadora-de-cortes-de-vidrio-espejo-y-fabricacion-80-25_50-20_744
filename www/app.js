@@ -2,7 +2,7 @@ import { loadConfig, saveConfig, loadQuotes, saveQuotes, loadDraft, saveDraft, c
 import { moneyCOP, num, todayISO, uid } from "./lib/format.js";
 import { toMm, areaM2 } from "./lib/units.js";
 import { buildAluminumRequest, TEMPLATES } from "./lib/aluminum.js";
-import { computeGlassByArea, computeGlassBySheets, sheetAreaM2, sheetPricePerM2 } from "./lib/glass.js";
+import { computeGlassAuto, computeGlassByArea, computeGlassBySheets, sheetAreaM2, sheetPricePerM2 } from "./lib/glass.js";
 import { attachPinchZoom } from "./lib/pinchZoom.js";
 import { buildSimplePdf } from "./lib/pdf.js";
 
@@ -40,7 +40,7 @@ function makeEmptyDraft() {
     },
     vidrio: {
       sheetId: config.glass.sheets[0]?.id,
-      modo: "sheets",
+      modo: "auto",
       allowRotate: true,
       piezas: [{ id: uid(), nombre: "Paño 1", unidad: "cm", ancho: 120, alto: 100, cantidad: 1 }]
     },
@@ -97,9 +97,11 @@ function computeDraft() {
   const sheet = config.glass.sheets.find((s) => s.id === draft.vidrio.sheetId) || config.glass.sheets[0];
   const piecesExpanded = expandPiecesToMm(draft.vidrio.piezas);
   const glass =
-    draft.vidrio.modo === "area"
-      ? computeGlassByArea({ sheet, piecesMm: piecesExpanded })
-      : computeGlassBySheets({ config, sheet, piecesMm: piecesExpanded, allowRotate: draft.vidrio.allowRotate });
+    draft.vidrio.modo === "auto"
+      ? computeGlassAuto({ config, sheet, piecesMm: piecesExpanded, allowRotate: draft.vidrio.allowRotate })
+      : draft.vidrio.modo === "area"
+        ? computeGlassByArea({ sheet, piecesMm: piecesExpanded })
+        : computeGlassBySheets({ config, sheet, piecesMm: piecesExpanded, allowRotate: draft.vidrio.allowRotate });
 
   const extrasCost =
     Number(draft.extras.transporte || 0) +
@@ -107,7 +109,8 @@ function computeDraft() {
     sumNamedItems(draft.extras.accesorios) +
     sumNamedItems(draft.extras.otros);
 
-  const materiales = (alu.cost || 0) + (glass.cost || 0) + extrasCost;
+  const vidrioCost = Number(glass?.cost || 0);
+  const materiales = (alu.cost || 0) + vidrioCost + extrasCost;
   const manoObra =
     draft.manoObra.modo === "fijo"
       ? Number(draft.manoObra.valorFijo || 0)
@@ -155,6 +158,7 @@ function renderCotizar() {
   const c = computeDraft();
   const system = config.aluminum.systems[draft.trabajo.sistemaId];
   const sheet = c.sheet;
+  const glassSummary = summarizeGlass(c.glass, sheet);
 
   viewEl.innerHTML = htm`
     <div class="grid">
@@ -264,18 +268,23 @@ function renderCotizar() {
                 <div class="label">Vidrio / Espejo (lámina base)</div>
                 <select id="sheet">
                   ${config.glass.sheets
-                    .map((s) => `<option value="${s.id}" ${s.id === draft.vidrio.sheetId ? "selected" : ""}>${escapeHtml(s.nombre)} · ${s.anchoCm}×${s.altoCm} cm · ${moneyCOP(s.precio)}</option>`)
+                    .map((s) => {
+                      const u = sheetPricePerM2(s);
+                      const sp = sheetAreaM2(s) * u;
+                      return `<option value="${s.id}" ${s.id === draft.vidrio.sheetId ? "selected" : ""}>${escapeHtml(s.nombre)} · ${s.anchoCm}×${s.altoCm} cm · ${moneyCOP(u)}/m² · Lámina: ${moneyCOP(sp)}</option>`;
+                    })
                     .join("")}
                 </select>
-                <div class="note">Área lámina: ${num(sheetAreaM2(sheet), 2)} m² · Precio/m² (prorrateo): ${moneyCOP(sheetPricePerM2(sheet))}</div>
+                <div class="note">Área lámina: ${num(sheetAreaM2(sheet), 2)} m² · Precio: ${moneyCOP(sheetPricePerM2(sheet))}/m²</div>
               </div>
             </div>
             <div class="col">
               <div class="field">
                 <div class="label">Modo de costo</div>
                 <select id="glass-mode">
-                  <option value="sheets" ${draft.vidrio.modo === "sheets" ? "selected" : ""}>Optimizar por láminas</option>
-                  <option value="area" ${draft.vidrio.modo === "area" ? "selected" : ""}>Prorratear por m²</option>
+                  <option value="auto" ${draft.vidrio.modo === "auto" ? "selected" : ""}>Auto (m² si no llena / lámina si conviene)</option>
+                  <option value="sheets" ${draft.vidrio.modo === "sheets" ? "selected" : ""}>Cobrar por láminas</option>
+                  <option value="area" ${draft.vidrio.modo === "area" ? "selected" : ""}>Cobrar por m² (área real)</option>
                 </select>
                 <label class="note"><input id="rotate" type="checkbox" ${draft.vidrio.allowRotate ? "checked" : ""} /> Permitir rotar piezas</label>
               </div>
@@ -425,8 +434,8 @@ function renderCotizar() {
             </div>
             <div class="kpi__item">
               <div class="kpi__label">Costo vidrio</div>
-              <div class="kpi__value money">${moneyCOP(c.glass.cost)}</div>
-              <div class="kpi__hint">${draft.vidrio.modo === "sheets" ? `${c.glass.sheetsUsed} lámina(s)` : "Prorrateo por m²"}</div>
+              <div class="kpi__value money">${moneyCOP(glassSummary.cost)}</div>
+              <div class="kpi__hint">${escapeHtml(glassSummary.hint)}</div>
             </div>
             <div class="kpi__item">
               <div class="kpi__label">Extras</div>
@@ -463,8 +472,8 @@ function renderCotizar() {
 
           <div class="hr"></div>
           <div class="card__title" style="font-size:14px">Cortes (vidrio)</div>
-          <div class="note">${draft.vidrio.modo === "sheets" ? `Área usada: ${num(c.glass.usedAreaM2, 2)} m² · Desperdicio: ${num(c.glass.wasteAreaM2, 2)} m²` : "Usa el modo 'Optimizar por láminas' para visualizar distribución."}</div>
-          ${draft.vidrio.modo === "sheets" ? `<div class="pinch-viewport" id="glass-viewport"><div class="pinch-content canvas-wrap" id="glass-content"></div></div>` : ""}
+          <div class="note">${escapeHtml(glassSummary.details)}</div>
+          ${glassSummary.showPlan ? `<div class="pinch-viewport" id="glass-viewport"><div class="pinch-content canvas-wrap" id="glass-content"></div></div>` : ""}
         </div>
       </aside>
     </div>
@@ -483,6 +492,45 @@ function escapeHtml(s) {
 }
 function escapeAttr(s) {
   return escapeHtml(s);
+}
+
+function extractSheetsRes(glass) {
+  if (glass?.mode === "auto") return glass.sheets;
+  return glass;
+}
+
+function summarizeGlass(glass, sheet) {
+  const unit = sheetPricePerM2(sheet);
+  const aSheet = sheetAreaM2(sheet);
+  const sheetPrice = aSheet * unit;
+
+  if (glass?.mode === "auto") {
+    const area = glass.area;
+    const sheets = glass.sheets;
+    const chosen = glass.chosen === "sheets" ? "Lámina completa" : "m² (área real)";
+    const masEconomico = area.cost <= sheets.cost ? `m² (${moneyCOP(area.cost)})` : `Láminas (${moneyCOP(sheets.cost)})`;
+    const masRentable = area.cost >= sheets.cost ? `m² (${moneyCOP(area.cost)})` : `Láminas (${moneyCOP(sheets.cost)})`;
+    const fill = Math.round((glass.fillRatio || 0) * 100);
+    const hint = `Auto: ${chosen} · ${sheets.sheetsUsed} lámina(s) · Aprovechamiento ${fill}%`;
+    const details =
+      `m²: ${moneyCOP(area.cost)} · Láminas: ${moneyCOP(sheets.cost)} · ` +
+      `Más económico: ${masEconomico} · Más rentable: ${masRentable} · ` +
+      `Láminas: ${sheets.sheetsUsed} · Usado: ${num(sheets.usedAreaM2, 2)} m² · Desperdicio: ${num(sheets.wasteAreaM2, 2)} m² · ` +
+      `Precio: ${moneyCOP(unit)}/m² (lámina: ${moneyCOP(sheetPrice)})`;
+    return { cost: glass.cost, hint, details, showPlan: true };
+  }
+
+  if (glass?.mode === "sheets") {
+    const hint = `Por láminas · ${glass.sheetsUsed} lámina(s)`;
+    const details =
+      `Láminas: ${glass.sheetsUsed} · Usado: ${num(glass.usedAreaM2, 2)} m² · Desperdicio: ${num(glass.wasteAreaM2, 2)} m² · ` +
+      `Precio: ${moneyCOP(unit)}/m² (lámina: ${moneyCOP(sheetPrice)})`;
+    return { cost: glass.cost, hint, details, showPlan: true };
+  }
+
+  const hint = "Por m² · Área real utilizada";
+  const details = `Área piezas: ${num(glass.areaM2, 2)} m² · Precio: ${moneyCOP(unit)}/m² (lámina: ${moneyCOP(sheetPrice)})`;
+  return { cost: glass.cost, hint, details, showPlan: false };
 }
 
 function renderNamedItems(title, key, items) {
@@ -737,7 +785,8 @@ function bindCotizar(computed) {
   });
 
   drawWindowPreview(computed.wMm, computed.hMm);
-  if (draft.vidrio.modo === "sheets") drawGlassSheets(computed.glass, computed.sheet);
+  const gs = summarizeGlass(computed.glass, computed.sheet);
+  if (gs.showPlan) drawGlassSheets(extractSheetsRes(computed.glass), computed.sheet);
 }
 
 function bindNamedItems(key, arr) {
@@ -898,7 +947,15 @@ function buildQuotePdf({ draft, computed }) {
   lines.push(`Vidrio: ${config.glass.sheets.find((s) => s.id === draft.vidrio.sheetId)?.nombre || draft.vidrio.sheetId}`);
   lines.push("");
   lines.push(`Costo aluminio: ${moneyCOP(computed.alu.cost)}`);
-  lines.push(`Costo vidrio: ${moneyCOP(computed.glass.cost)}`);
+  const gs = summarizeGlass(computed.glass, computed.sheet);
+  lines.push(`Costo vidrio: ${moneyCOP(gs.cost)} (${gs.hint})`);
+  if (computed.glass?.mode === "auto") {
+    lines.push(` - Opción m²: ${moneyCOP(computed.glass.area.cost)}`);
+    lines.push(` - Opción láminas: ${moneyCOP(computed.glass.sheets.cost)} (${computed.glass.sheets.sheetsUsed} lámina(s))`);
+    lines.push(` - Desperdicio estimado: ${num(computed.glass.sheets.wasteAreaM2, 2)} m²`);
+  } else if (computed.glass?.mode === "sheets") {
+    lines.push(` - Láminas: ${computed.glass.sheetsUsed} · Desperdicio: ${num(computed.glass.wasteAreaM2, 2)} m²`);
+  }
   lines.push(`Costo extras: ${moneyCOP(computed.extrasCost)}`);
   lines.push(`Materiales: ${moneyCOP(computed.materiales)}`);
   lines.push(`Mano de obra/ganancia: ${moneyCOP(computed.manoObra)}`);
@@ -931,6 +988,7 @@ function safeFile(name) {
 
 function renderVidrio() {
   const c = computeDraft();
+  const glassSummary = summarizeGlass(c.glass, c.sheet);
   viewEl.innerHTML = `
     <section class="card">
       <div class="card__hd">
@@ -949,7 +1007,11 @@ function renderVidrio() {
               <div class="label">Lámina base</div>
               <select id="sheet2">
                 ${config.glass.sheets
-                  .map((s) => `<option value="${s.id}" ${s.id === draft.vidrio.sheetId ? "selected" : ""}>${escapeHtml(s.nombre)} · ${s.anchoCm}×${s.altoCm} cm · ${moneyCOP(s.precio)}</option>`)
+                  .map((s) => {
+                    const u = sheetPricePerM2(s);
+                    const sp = sheetAreaM2(s) * u;
+                    return `<option value="${s.id}" ${s.id === draft.vidrio.sheetId ? "selected" : ""}>${escapeHtml(s.nombre)} · ${s.anchoCm}×${s.altoCm} cm · ${moneyCOP(u)}/m² · Lámina: ${moneyCOP(sp)}</option>`;
+                  })
                   .join("")}
               </select>
             </div>
@@ -958,7 +1020,7 @@ function renderVidrio() {
             <div class="field">
               <div class="label">Rotar piezas</div>
               <label class="note"><input id="rotate2" type="checkbox" ${draft.vidrio.allowRotate ? "checked" : ""} /> Permitir rotación</label>
-              <div class="note">Área usada: ${num(c.glass.usedAreaM2 || 0, 2)} m² · Desperdicio: ${num(c.glass.wasteAreaM2 || 0, 2)} m²</div>
+              <div class="note">${escapeHtml(glassSummary.details)}</div>
             </div>
           </div>
         </div>
@@ -972,19 +1034,19 @@ function renderVidrio() {
 
   document.querySelector("#sheet2").addEventListener("change", (e) => {
     draft.vidrio.sheetId = e.target.value;
-    draft.vidrio.modo = "sheets";
+    draft.vidrio.modo = "auto";
     saveDraft(draft);
     render();
   });
   document.querySelector("#rotate2").addEventListener("change", (e) => {
     draft.vidrio.allowRotate = e.target.checked;
-    draft.vidrio.modo = "sheets";
+    draft.vidrio.modo = "auto";
     saveDraft(draft);
     render();
   });
 
-  draft.vidrio.modo = "sheets";
-  drawGlassSheetsTo("glass-viewport2", "glass-content2", c.glass, c.sheet);
+  draft.vidrio.modo = "auto";
+  drawGlassSheetsTo("glass-viewport2", "glass-content2", extractSheetsRes(c.glass), c.sheet);
 }
 
 function drawGlassSheetsTo(viewportId, contentId, glassComputed, sheet) {
@@ -1203,7 +1265,8 @@ function renderConfig() {
                 <th>Nombre</th>
                 <th class="right">Ancho (cm)</th>
                 <th class="right">Alto (cm)</th>
-                <th class="right">Precio</th>
+                <th class="right">Precio / m²</th>
+                <th class="right">Lámina (calc.)</th>
               </tr>
             </thead>
             <tbody>
@@ -1214,7 +1277,8 @@ function renderConfig() {
                       <td><input class="input" data-g="${s.id}:nombre" value="${escapeAttr(s.nombre)}"/></td>
                       <td class="right"><input class="input" data-g="${s.id}:anchoCm" type="number" value="${escapeAttr(s.anchoCm)}"/></td>
                       <td class="right"><input class="input" data-g="${s.id}:altoCm" type="number" value="${escapeAttr(s.altoCm)}"/></td>
-                      <td class="right"><input class="input" data-g="${s.id}:precio" type="number" value="${escapeAttr(s.precio)}"/></td>
+                      <td class="right"><input class="input" data-g="${s.id}:precioM2" type="number" value="${escapeAttr(sheetPricePerM2(s))}"/></td>
+                      <td class="right money">${moneyCOP(sheetAreaM2(s) * sheetPricePerM2(s))}</td>
                     </tr>
                   `
                 )

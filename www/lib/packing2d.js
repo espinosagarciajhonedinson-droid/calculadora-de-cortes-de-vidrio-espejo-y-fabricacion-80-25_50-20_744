@@ -7,11 +7,11 @@ function canPlaceInRow({ rowY, rowHeight, rowUsedW, sheetW, sheetH, pieceW, piec
   return { x, y };
 }
 
-export function packShelves({ sheetW, sheetH, kerf, pieces, allowRotate }) {
+export function packShelves({ sheetW, sheetH, kerf, pieces, allowRotate, orderBy }) {
   const k = Math.max(0, Math.floor(kerf ?? 0));
   const W = Math.floor(sheetW);
   const H = Math.floor(sheetH);
-  const items = (pieces || [])
+  let items = (pieces || [])
     .map((p) => ({
       id: p.id,
       w: Math.floor(p.w),
@@ -19,7 +19,18 @@ export function packShelves({ sheetW, sheetH, kerf, pieces, allowRotate }) {
       label: p.label || p.id
     }))
     .filter((p) => p.w > 0 && p.h > 0 && p.w <= W && p.h <= H)
-    .sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h));
+    .slice();
+
+  const key = orderBy || "maxSide";
+  const sorters = {
+    maxSide: (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h),
+    area: (a, b) => b.w * b.h - a.w * a.h,
+    width: (a, b) => b.w - a.w,
+    height: (a, b) => b.h - a.h,
+    perimeter: (a, b) => (b.w + b.h) - (a.w + a.h)
+  };
+  const sorter = sorters[key] || sorters.maxSide;
+  items.sort(sorter);
 
   /** @type {{id:string, label:string, x:number, y:number, w:number, h:number, rotated:boolean}[]} */
   const placed = [];
@@ -102,4 +113,37 @@ export function packIntoMultipleSheets({ sheetW, sheetH, kerf, pieces, allowRota
   }
 
   return { sheets, remaining };
+}
+
+export function packIntoMultipleSheetsBest({ sheetW, sheetH, kerf, pieces, allowRotate }) {
+  const strategies = ["maxSide", "area", "perimeter", "width", "height"];
+  /** @type {{sheets:any[], remaining:any[], score:{sheets:number,waste:number}}|null} */
+  let best = null;
+
+  for (const orderBy of strategies) {
+    const remaining = [...(pieces || [])];
+    /** @type {{placed:any[], usedArea:number, totalArea:number}[]} */
+    const sheets = [];
+    let guard = 0;
+    while (remaining.length && guard++ < 999) {
+      const res = packShelves({ sheetW, sheetH, kerf, pieces: remaining, allowRotate, orderBy });
+      sheets.push({ placed: res.placed, usedArea: res.usedArea || 0, totalArea: res.totalArea || sheetW * sheetH });
+      const placedIds = new Set(res.placed.map((p) => p.id));
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        if (placedIds.has(remaining[i].id)) remaining.splice(i, 1);
+      }
+      if (!res.ok && res.placed.length === 0) break;
+    }
+
+    const usedArea = sheets.reduce((s, sh) => s + sh.usedArea, 0);
+    const totalArea = sheets.length * (sheetW * sheetH);
+    const waste = totalArea - usedArea;
+    const score = { sheets: sheets.length, waste };
+
+    if (!best) best = { sheets, remaining, score };
+    else if (score.sheets < best.score.sheets) best = { sheets, remaining, score };
+    else if (score.sheets === best.score.sheets && score.waste < best.score.waste) best = { sheets, remaining, score };
+  }
+
+  return best || { sheets: [], remaining: pieces || [], score: { sheets: 0, waste: 0 } };
 }
