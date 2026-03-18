@@ -1,0 +1,11 @@
+.DS_Store
+Thumbs.db
+
+# Local files
+*.log
+
+# Android
+android/.gradle/
+android/**/build/
+android/local.properties
+

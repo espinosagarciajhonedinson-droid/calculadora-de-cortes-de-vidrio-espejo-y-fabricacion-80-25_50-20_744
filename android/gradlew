@@ -1,0 +1,60 @@
+#!/usr/bin/env sh
+#
+# Gradle wrapper script (POSIX).
+#
+##############################################################################
+
+APP_NAME="Gradle"
+APP_BASE_NAME=$(basename "$0")
+
+DEFAULT_JVM_OPTS=""
+
+MAX_FD="maximum"
+
+warn () {
+  echo "$*"
+}
+
+die () {
+  echo
+  echo "$*"
+  echo
+  exit 1
+}
+
+cygwin=false
+msys=false
+darwin=false
+nonstop=false
+case "$(uname)" in
+  CYGWIN*) cygwin=true ;;
+  Darwin*) darwin=true ;;
+  MSYS* | MINGW*) msys=true ;;
+  NONSTOP*) nonstop=true ;;
+esac
+
+APP_HOME=$(cd "$(dirname "$0")" && pwd -P) || exit
+CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
+
+JAVA_CMD="java"
+if [ -n "$JAVA_HOME" ] ; then
+  if [ -x "$JAVA_HOME/jre/sh/java" ] ; then
+    JAVA_CMD="$JAVA_HOME/jre/sh/java"
+  else
+    JAVA_CMD="$JAVA_HOME/bin/java"
+  fi
+  if [ ! -x "$JAVA_CMD" ] ; then
+    die "ERROR: JAVA_HOME is set to an invalid directory: $JAVA_HOME"
+  fi
+fi
+
+if [ "$cygwin" = "true" -o "$msys" = "true" ] ; then
+  APP_HOME=$(cygpath --path --mixed "$APP_HOME")
+  CLASSPATH=$(cygpath --path --mixed "$CLASSPATH")
+fi
+
+if [ -n "$GRADLE_OPTS" ] ; then
+  DEFAULT_JVM_OPTS="$DEFAULT_JVM_OPTS $GRADLE_OPTS"
+fi
+
+exec "$JAVA_CMD" $DEFAULT_JVM_OPTS -classpath "$CLASSPATH" org.gradle.wrapper.GradleWrapperMain "$@"

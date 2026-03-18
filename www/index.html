@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="viewport"
+      content="width=device-width, user-scalable=yes, initial-scale=1.0, maximum-scale=5.0, minimum-scale=0.5"
+    />
+    <meta name="theme-color" content="#0b1220" />
+    <title>Cotizador Vidriería (Aluminio + Vidrio)</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand__title">Cotizador</div>
+          <div class="brand__sub">Aluminio · Vidrio · Espejo</div>
+        </div>
+        <nav class="tabs" aria-label="Navegación">
+          <a class="tab" href="#/cotizar">Cotizar</a>
+          <a class="tab" href="#/vidrio">Cortes Vidrio</a>
+          <a class="tab" href="#/cotizaciones">Cotizaciones</a>
+          <a class="tab" href="#/config">Precios</a>
+        </nav>
+      </header>
+
+      <main id="view" class="view" tabindex="-1"></main>
+
+      <footer class="footer">
+        <div>Offline (PWA) · Datos guardados en este dispositivo</div>
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
